@@ -38,15 +38,16 @@ button{border-radius:20px;padding:8px 14px;white-space:nowrap;cursor:pointer}
 body.clean .ui:not(#eye){display:none}
 .leaflet-bottom{margin-bottom:var(--sheet)}
 .dist{font-weight:600;border:0;padding:2px 6px}
+#load{background:#fff;border-radius:20px;padding:8px 14px;box-shadow:0 1px 6px #0004;white-space:nowrap}
 </style></head><body style="--sheet:150px">
 <div id="map"></div>
 <div id="top" class="ui">
 <div id="bar" class="card"><input id="q" type="search" placeholder="Search site, NodeB, cell, PCI" autocomplete="off"><button id="x" aria-label="Clear search">✕</button></div>
 <div id="hits" class="card" hidden></div>
-<div id="chips"><button id="load">📂 Load DB</button><span id="techs" style="display:flex;gap:6px"></span><button id="clear">Clear data</button></div>
+<div id="chips"><label for="file" id="load">📂 Load DB</label><span id="techs" style="display:flex;gap:6px"></span><button id="clear">Clear data</button></div>
 <span id="msg" class="card">Load your site database to start.</span>
 </div>
-<input id="file" type="file" multiple hidden>
+<input id="file" type="file" multiple style="position:fixed;left:-999px;opacity:0">
 <button id="eye" class="ui" aria-label="Hide or show panels">👁</button>
 <div id="fabs" class="ui"><button id="lay" aria-label="Map or satellite">🗺️</button><button id="near" class="on" aria-label="Nearest site line">📶</button><button id="rad" aria-label="Wedge radius">📏</button><button id="gps" aria-label="My location">◎</button></div>
 <div id="wedge" class="ui card" hidden><b id="radtxt"></b><input id="size" type="range" min="5" max="600" step="5" value="200"></div>
@@ -194,12 +195,13 @@ function load(data){
   if(cells.length&&!follow)map.fitBounds(cells.map(c=>[c.lat,c.lon]),{maxZoom:16,padding:[40,40]});
   nearby();draw();
 }
-$('load').onclick=()=>$('file').click();
+addEventListener('error',e=>$('msg').textContent='App error: '+e.message);
+addEventListener('unhandledrejection',e=>$('msg').textContent='App error: '+(e.reason?.message||e.reason));
 $('file').onchange=async()=>{
   const out=[],notes=[];
   try{
     $('msg').textContent='Reading… large files can take a while';await new Promise(r=>setTimeout(r,50));
-    for(const f of $('file').files)await readAny(f.name,await f.arrayBuffer(),out,notes);
+    for(const f of $('file').files){$('msg').textContent=`Reading ${f.name} (${(f.size/1048576).toFixed(1)} MB)…`;await new Promise(r=>setTimeout(r,50));await readAny(f.name,await f.arrayBuffer(),out,notes)}
     if(!out.length)throw Error('no sheet had Cell Name, latitude and longitude. Checked: '+(notes.join('; ')||'no spreadsheets'));
     load(out);try{await store(out)}catch(e){$('msg').textContent+=' (too large to save)'}
   }catch(e){$('msg').textContent='Could not load: '+e.message}
