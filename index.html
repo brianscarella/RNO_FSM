@@ -1,60 +1,67 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
 <title>RNO Field Site Map</title>
+<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="theme-color" content="#1565c0">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-<style>
-html,body{height:100%;margin:0;font:13px system-ui,sans-serif;color:#111;background:#fff}
-body{display:flex;flex-direction:column}
-header{display:flex;flex-wrap:wrap;gap:6px;padding:calc(6px + env(safe-area-inset-top)) 8px 6px;align-items:center}
-button,input[type=search]{font:inherit;padding:7px 9px;border:1px solid #999;border-radius:6px;background:#f4f4f4;color:#111}
-button.on{background:#1565c0;color:#fff}
-#map{flex:1;min-height:0}
-#panel{max-height:42%;overflow:auto;padding:0 8px env(safe-area-inset-bottom)}
-table{border-collapse:collapse;white-space:nowrap;margin:4px 0}td,th{border:1px solid #ccc;padding:3px 6px;text-align:left}
-.near{padding:7px 0;border-bottom:1px solid #ddd;cursor:pointer}
-</style></head><body>
-<header>
-<label><button onclick="file.click()">Load DB</button><input id="file" type="file" accept=".xlsb,.xlsx,.xlsm,.xls,.csv,.zip,.rar" multiple hidden></label>
-<button id="gps">GPS follow</button>
-<span id="techs"></span>
-<input type="search" id="q" placeholder="Site, NodeB, cell, PCI">
-<label>Wedge <input type="range" id="size" min="50" max="600" value="200"></label>
-<button id="clear">Clear data</button>
-<span id="msg">Load your site database to start.</span>
-</header>
-<div id="map"></div><div id="panel"></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;font:14px system-ui,sans-serif;color:#202124}
+#map{position:fixed;inset:0}
+.ui{position:fixed;z-index:1000}
+.card,button{background:#fff;border:0;box-shadow:0 1px 6px #0004;color:#202124;font:inherit}
+button{border-radius:20px;padding:8px 14px;white-space:nowrap;cursor:pointer}
+#top{top:calc(8px + env(safe-area-inset-top));left:8px;right:8px;max-width:520px}
+#bar{display:flex;border-radius:26px;padding:4px 8px}
+#q{flex:1;border:0;outline:0;font-size:16px;padding:10px;min-width:0;background:none}
+#bar button{box-shadow:none}
+#hits{max-height:40vh;overflow:auto;border-radius:12px;margin-top:4px}
+.row{padding:11px 14px;border-bottom:1px solid #eee;cursor:pointer}
+#chips{display:flex;gap:6px;overflow-x:auto;padding:6px 2px}
+#msg{display:inline-block;border-radius:12px;padding:3px 10px;font-size:12px}
+#fabs{right:10px;bottom:calc(var(--sheet) + 30px);display:flex;flex-direction:column;gap:10px}
+#fabs button,#eye{width:48px;height:48px;border-radius:50%;padding:0;font-size:21px}
+#eye{right:10px;top:calc(100px + env(safe-area-inset-top))}
+.on{background:#d2e3fc!important}
+#coord{left:8px;bottom:calc(var(--sheet) + 26px);font-size:12px;padding:6px 10px;max-width:calc(100% - 90px)}
+#wedge{left:8px;right:70px;bottom:calc(var(--sheet) + 62px);max-width:420px;border-radius:12px;padding:8px 12px}
+#size{width:100%}
+#sheet{left:0;right:0;bottom:0;max-width:520px;height:var(--sheet);border-radius:16px 16px 0 0;display:flex;flex-direction:column}
+#grip{height:28px;flex:none;cursor:ns-resize;touch-action:none}
+#grip::after{content:"";display:block;width:42px;height:5px;border-radius:3px;background:#bbb;margin:10px auto}
+#panel{overflow:auto;padding:0 0 env(safe-area-inset-bottom)}
+.pad{padding:4px 14px}dl{display:grid;grid-template-columns:110px 1fr;gap:5px;margin:8px 0}dt{color:#666}dd{margin:0;word-break:break-all}
+.act{display:flex;gap:8px;overflow-x:auto;padding:4px 2px}a.btn{text-decoration:none;color:#1565c0;padding:8px}
+body.clean .ui:not(#eye){display:none}
+.leaflet-bottom{margin-bottom:var(--sheet)}
+.dist{font-weight:600;border:0;padding:2px 6px}
+</style></head><body style="--sheet:150px">
+<div id="map"></div>
+<div id="top" class="ui">
+<div id="bar" class="card"><input id="q" type="search" placeholder="Search site, NodeB, cell, PCI" autocomplete="off"><button id="x" aria-label="Clear search">✕</button></div>
+<div id="hits" class="card" hidden></div>
+<div id="chips"><button id="load">📂 Load DB</button><span id="techs" style="display:flex;gap:6px"></span><button id="clear">Clear data</button></div>
+<span id="msg" class="card">Load your site database to start.</span>
+</div>
+<input id="file" type="file" multiple hidden>
+<button id="eye" class="ui" aria-label="Hide or show panels">👁</button>
+<div id="fabs" class="ui"><button id="lay" aria-label="Map or satellite">🗺️</button><button id="near" class="on" aria-label="Nearest site line">📶</button><button id="rad" aria-label="Wedge radius">📏</button><button id="gps" aria-label="My location">◎</button></div>
+<div id="wedge" class="ui card" hidden><b id="radtxt"></b><input id="size" type="range" min="5" max="600" step="5" value="200"></div>
+<button id="coord" class="ui">Location off · tap ◎</button>
+<div id="sheet" class="ui card"><div id="grip"></div><div id="panel"></div></div>
 <script>
-const $=id=>document.getElementById(id), file=$('file');
-const COL={'2G':'#e65100','3G':'#6a1b9a','4G':'#1565c0','5G':'#c62828'}, SCALE={'2G':1.3,'3G':1.15,'4G':1,'5G':.65};
+const $=id=>document.getElementById(id);
+const COL={'2G':'#e65100','3G':'#6a1b9a','4G':'#1565c0','5G':'#c62828'},SCALE={'2G':1.3,'3G':1.15,'4G':1,'5G':.65};
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-let cells=[],off=new Set(),me=null,follow=false,watch=null,meDot,meAcc,selected=null;
-const map=L.map('map',{preferCanvas:true}).setView([14.54,121.01],13);
-const street=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);
-const sat=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Esri'});
-const gRoad=L.layerGroup(),gHybrid=L.layerGroup();
-L.control.layers({'OSM':street,'Esri Satellite':sat,'Google Maps':gRoad,'Google Hybrid':gHybrid},null,{collapsed:false}).addTo(map);
-async function google(holder){
-  if(holder.getLayers().length)return;
-  let key='';try{key=localStorage.getItem('gkey')||''}catch(e){}
-  key=key||(prompt('Paste your Google Map Tiles API key')||'').trim();
-  if(!key)return $('msg').textContent='Google Maps needs an API key';
-  try{
-    const body={mapType:holder===gRoad?'roadmap':'satellite',language:'en-US',region:'PH'};
-    if(holder===gHybrid)body.layerTypes=['layerRoadmap'];
-    const res=await fetch('https://tile.googleapis.com/v1/createSession?key='+encodeURIComponent(key),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-    const j=await res.json();
-    if(!j.session)throw Error(j.error?.message||'no session returned');
-    try{localStorage.setItem('gkey',key)}catch(e){}
-    holder.addLayer(L.tileLayer(`https://tile.googleapis.com/v1/2dtiles/{z}/{x}/{y}?session=${j.session}&key=${encodeURIComponent(key)}`,{maxZoom:19,attribution:'Google Maps'}));
-  }catch(e){try{localStorage.removeItem('gkey')}catch(_){}$('msg').textContent='Google Maps error: '+e.message}
-}
-map.on('baselayerchange',e=>{if(e.layer===gRoad||e.layer===gHybrid)google(e.layer)});
-const layer=L.layerGroup().addTo(map);
-
+let cells=[],off=new Set(),me=null,heading=null,follow=false,watch=null,meDot,meAcc,picked=null,target=null,showNear=true;
+const map=L.map('map',{preferCanvas:true,zoomControl:false}).setView([14.54,121.01],14);
+const street=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:21,maxNativeZoom:19,attribution:'© OpenStreetMap'}).addTo(map);
+const sat=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:21,maxNativeZoom:19,attribution:'Esri'});
+L.control.scale({imperial:false}).addTo(map);
+const layer=L.layerGroup().addTo(map),lines=L.layerGroup().addTo(map);
 const norm=v=>String(v??'').replace(/[\s_]+/g,' ').trim().toLowerCase();
 const NAMES={tech:['tech','rat','2g ran report data','technology'],id:['xnodeb id','enodeb id','gnodeb id','nodeb id','site index','site id'],
   bcf:['bcf name via cell name','bcf name','site name'],name:['cell name','cellname'],pci:['physical cell id','pci','bcchno'],sol:['cell solution','site solution'],
@@ -98,92 +105,144 @@ function store(value){
       t.oncomplete=()=>ok(r.result);t.onerror=()=>no(t.error)}});
 }
 const dist=(a,b)=>map.distance([a.lat,a.lon],[b.lat,b.lon]);
-function move(p,d,brg){const t=brg*Math.PI/180;return[p.lat+d*Math.cos(t)/111320,p.lon+d*Math.sin(t)/(111320*Math.cos(p.lat*Math.PI/180))]}
+const fmt=m=>m<1000?Math.round(m)+' m':(m/1000).toFixed(2)+' km';
+function move(p,d,b){const t=b*Math.PI/180;return[p.lat+d*Math.cos(t)/111320,p.lon+d*Math.sin(t)/(111320*Math.cos(p.lat*Math.PI/180))]}
 function bearing(a,b){const y=(b.lon-a.lon)*Math.cos(a.lat*Math.PI/180),x=b.lat-a.lat;return(Math.atan2(y,x)*180/Math.PI+360)%360}
 const omni=c=>/indoor/i.test(c.cov+c.ant)||/^IBS$/i.test(c.sol);
+const azText=c=>omni(c)?'indoor/omni':Number.isFinite(c.az)?c.az+'°':'missing';
 const shown=()=>cells.filter(c=>!off.has(c.tech));
-const group=(list,f)=>list.reduce((m,c)=>((m[f(c)]??=[]).push(c),m),{});
+const group=(l,f)=>l.reduce((m,c)=>((m[f(c)]??=[]).push(c),m),{});
+const siteKey=c=>c.lat+','+c.lon,wedgeKey=c=>[c.lat,c.lon,c.tech,omni(c)?'omni':c.az].join();
+const from=()=>me||{lat:map.getCenter().lat,lon:map.getCenter().lng};
+const sheet=h=>document.body.style.setProperty('--sheet',Math.max(28,Math.min(h,innerHeight*.8))+'px');
 
 function draw(){
   layer.clearLayers();
-  const r=+$('size').value,view=map.getBounds().pad(.2);
-  const seen=shown().filter(c=>view.contains([c.lat,c.lon]));
-  const g=map.getZoom()<13?[]:Object.values(group(seen,c=>[c.lat,c.lon,c.tech,omni(c)?'omni':c.az].join()));
-  g.sort((a,b)=>(SCALE[b[0].tech]||1)-(SCALE[a[0].tech]||1));
+  const r=+$('size').value,view=map.getBounds().pad(.2),seen=shown().filter(c=>view.contains([c.lat,c.lon]));
+  $('radtxt').textContent=`Wedge radius ${r} m · 2G ${Math.round(r*1.3)} · 4G ${r} · 5G ${Math.round(r*.65)}`;
+  const g=map.getZoom()<13?[]:Object.values(group(seen,wedgeKey)).sort((a,b)=>SCALE[b[0].tech]-SCALE[a[0].tech]);
+  const hot=picked?.cell||target;
   for(const list of g){
-    const c=list[0],rad=r*(SCALE[c.tech]||1),style={color:COL[c.tech]||'#333',weight:2,fillOpacity:.25};
+    const c=list[0],rad=r*(SCALE[c.tech]||1),sel=hot&&wedgeKey(hot)===wedgeKey(c);
+    const style={color:sel?'#ffd600':COL[c.tech]||'#333',weight:sel?5:2,fillColor:COL[c.tech]||'#333',fillOpacity:sel?.6:.25};
     let s;
-    if(omni(c)) s=L.circle([c.lat,c.lon],{...style,radius:rad/2});
-    else if(!Number.isFinite(c.az)) s=L.circle([c.lat,c.lon],{...style,radius:rad/4,dashArray:'4'});
-    else{const pts=[[c.lat,c.lon]];for(let a=-32;a<=32;a+=8)pts.push(move(c,rad,c.az+a));s=L.polygon(pts,style)}
-    s.on('click',()=>show(c)).addTo(layer);
+    if(omni(c))s=L.circle([c.lat,c.lon],{...style,radius:rad/2});
+    else if(!Number.isFinite(c.az))s=L.circle([c.lat,c.lon],{...style,radius:rad/4,dashArray:'4'});
+    else{const p=[[c.lat,c.lon]];for(let a=-32;a<=32;a+=8)p.push(move(c,rad,c.az+a));s=L.polygon(p,style)}
+    s.on('click',()=>list.length>1?openList(list,c.bcf+' · '+c.tech+' · '+azText(c)):openCell(c)).addTo(layer);
   }
-  for(const list of Object.values(group(seen,c=>c.lat+','+c.lon))){
-    const c=list[0];
-    L.circleMarker([c.lat,c.lon],{radius:map.getZoom()<13?3:6,color:'#000',fillColor:'#fff',fillOpacity:1})
-      .bindTooltip(esc(c.bcf)).on('click',()=>show(c)).addTo(layer);
-  }
+  for(const l of Object.values(group(seen,siteKey)))
+    L.circleMarker([l[0].lat,l[0].lon],{radius:map.getZoom()<13?3:7,color:'#000',fillColor:'#fff',fillOpacity:1}).bindTooltip(esc(l[0].bcf)).on('click',()=>openSite(l[0])).addTo(layer);
+  drawLines();
 }
-function show(site){
-  selected=site;
-  const list=shown().filter(c=>c.lat===site.lat&&c.lon===site.lon)
-    .sort((a,b)=>a.tech.localeCompare(b.tech)||a.sec-b.sec||a.name.localeCompare(b.name));
-  const where=me?` · ${Math.round(dist(me,site))} m from you`:'';
-  $('panel').innerHTML=`<p><button onclick="selected=null;nearby()">← Nearby</button> <b>${esc(site.bcf)}</b>${where} · <a target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${site.lat},${site.lon}">Open in Google Maps</a></p><table><tr>${['Tech','NodeB ID','BCF Name','Cell Name','PCI / BCCH','Cell Solution','Band','Sector','Azimuth','Status'].map(t=>'<th>'+t+'</th>').join('')}</tr>${list.map(c=>`<tr>${[c.tech,c.id,c.bcf,c.name,c.pci,c.sol,c.band,c.sec,omni(c)?'indoor/omni':Number.isFinite(c.az)?c.az+'°':'missing',c.st&&c.st!=='-'?c.st:c.act].map(v=>'<td>'+esc(v)+'</td>').join('')}</tr>`).join('')}</table>`;
+function line(c,color,label,dash){
+  L.polyline([[me.lat,me.lon],[c.lat,c.lon]],{color,weight:4,dashArray:dash,interactive:false}).addTo(lines);
+  L.tooltip({permanent:true,direction:'center',className:'dist'}).setLatLng([(me.lat+c.lat)/2,(me.lon+c.lon)/2]).setContent(esc(label)).addTo(lines);
+}
+function nearest(){
+  const l=shown();if(!me||!l.length)return null;
+  let best=l[0],d=dist(me,best);for(const c of l){const x=dist(me,c);if(x<d){d=x;best=c}}
+  const b=bearing(best,me),diff=c=>omni(c)||!Number.isFinite(c.az)?181:Math.abs((c.az-b+540)%360-180);
+  return{cell:l.filter(c=>siteKey(c)===siteKey(best)).sort((x,y)=>diff(x)-diff(y))[0],d};
+}
+function drawLines(){
+  lines.clearLayers();if(!me)return;
+  const n=showNear&&nearest();
+  if(n)line(n.cell,'#188038','Nearest '+fmt(n.d),'8 8');
+  if(target)line(target,'#d93025',fmt(dist(me,target))+' · '+Math.round(bearing(me,target))+'°');
+}
+function rows(l,head,label,pick){
+  $('panel').innerHTML=head+l.map((c,i)=>`<div class="row" data-i="${i}">${label(c)}</div>`).join('');
+  $('panel').querySelectorAll('.row').forEach(e=>e.onclick=()=>pick(l[e.dataset.i]));
+}
+const cellLabel=c=>`<b style="color:${COL[c.tech]}">${esc(c.tech)}</b> ${esc(c.name)}<br><small>PCI/BCCH ${esc(c.pci)} · ${esc(c.band)} · ${azText(c)}</small>`;
+function openList(l,title){picked={list:l,title};rows(l,`<div class="pad"><button data-back>←</button> <b>${esc(title)}</b> · tap a cell</div>`,cellLabel,openCell);$('panel').querySelector('[data-back]').onclick=nearby;sheet(innerHeight*.4);draw()}
+function openSite(s){openList(shown().filter(c=>siteKey(c)===siteKey(s)).sort((a,b)=>a.tech.localeCompare(b.tech)||a.name.localeCompare(b.name)),s.bcf)}
+function openCell(c){
+  picked={cell:c};
+  const f=[['Tech',c.tech],['NodeB ID',c.id],['BCF Name',c.bcf],['Cell Name',c.name],['PCI / BCCH',c.pci],['Cell Solution',c.sol],['Band',c.band],['Sector',c.sec],['Azimuth',azText(c)],['Status',c.st&&c.st!=='-'?c.st:c.act],['Coordinates',c.lat+', '+c.lon],['Distance',me?fmt(dist(me,c)):'location off']];
+  $('panel').innerHTML=`<div class="pad"><div class="act"><button data-a="site">← Site cells</button><button data-a="line">➤ Line to here</button><a class="btn" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${c.lat},${c.lon}">Directions ↗</a></div><dl>${f.map(([k,v])=>`<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl></div>`;
+  $('panel').querySelector('[data-a=site]').onclick=()=>openSite(c);
+  $('panel').querySelector('[data-a=line]').onclick=()=>goTo(c);
+  sheet(innerHeight*.4);draw();
 }
 function nearby(){
-  if(selected)return show(selected);
-  const sites=Object.values(group(shown(),c=>c.lat+','+c.lon)),from=me||{lat:map.getCenter().lat,lon:map.getCenter().lng};
-  sites.sort((a,b)=>dist(from,a[0])-dist(from,b[0]));
-  $('panel').innerHTML=sites.slice(0,10).map((l,i)=>{
-    const s=l[0];let facing='';
-    if(me){const b=bearing(s,me),f=[...new Set(l.filter(c=>!omni(c)&&Number.isFinite(c.az)&&Math.abs((c.az-b+540)%360-180)<=60).map(c=>'S'+c.sec))];
-      if(f.length)facing=' · pointing toward you: '+f.join(', ')}
-    return `<div class="near" data-i="${i}"><b>${esc(s.bcf)}</b><br>${Math.round(dist(from,s))} m from ${me?'you':'map center'} · ${esc([...new Set(l.map(c=>c.tech))].join('/'))}${esc(facing)}</div>`}).join('');
-  $('panel').querySelectorAll('.near').forEach(el=>el.onclick=()=>{const s=sites[el.dataset.i][0];stopFollow();map.setView([s.lat,s.lon],17);show(s)});
+  picked=null;const p=from();
+  const l=Object.values(group(shown(),siteKey)).map(x=>({c:x[0],d:dist(p,x[0]),t:[...new Set(x.map(c=>c.tech))].join('/')})).sort((a,b)=>a.d-b.d).slice(0,10);
+  rows(l,'<div class="pad"><b>Nearby sites</b></div>',s=>`<b>${esc(s.c.bcf)}</b><br><small>${fmt(s.d)} from ${me?'you':'map center'} · ${esc(s.t)}</small>`,s=>{stopFollow();map.setView([s.c.lat,s.c.lon],17);openSite(s.c)});
 }
+function goTo(c){
+  target=c;stopFollow();
+  if(me)map.fitBounds([[me.lat,me.lon],[c.lat,c.lon]],{maxZoom:18,paddingTopLeft:[40,150],paddingBottomRight:[70,innerHeight*.4]});
+  else{map.setView([c.lat,c.lon],17);$('msg').textContent='Turn on location (◎) to draw the line'}
+  openCell(c);
+}
+$('q').oninput=()=>{
+  const q=$('q').value.trim().toLowerCase(),h=$('hits');
+  if(!q){h.hidden=true;return}
+  const p=from(),l=shown().filter(c=>[c.bcf,c.name,c.id].some(v=>v.toLowerCase().includes(q))||c.pci===q).sort((a,b)=>dist(p,a)-dist(p,b)).slice(0,30);
+  h.hidden=false;
+  h.innerHTML=l.length?l.map((c,i)=>`<div class="row" data-i="${i}">${cellLabel(c)}<br><small>NodeB ${esc(c.id)} · ${fmt(dist(p,c))}</small></div>`).join(''):'<div class="row">No match</div>';
+  h.querySelectorAll('[data-i]').forEach(e=>e.onclick=()=>{h.hidden=true;$('q').blur();goTo(l[e.dataset.i])});
+};
+$('x').onclick=()=>{$('q').value='';$('hits').hidden=true;target=null;nearby();draw()};
 function load(data){
-  cells=data;off.clear();selected=null;
-  $('techs').innerHTML='';
-  [...new Set(cells.map(c=>c.tech))].sort().forEach(t=>{const b=document.createElement('button');b.textContent=t;b.className='on';b.style.background=COL[t];
-    b.onclick=()=>{off.has(t)?off.delete(t):off.add(t);b.style.opacity=off.has(t)?.35:1;draw();nearby()};$('techs').append(b)});
+  cells=data;off.clear();target=picked=null;$('techs').innerHTML='';
+  [...new Set(cells.map(c=>c.tech))].sort().forEach(t=>{const b=document.createElement('button');b.textContent='● '+t;b.style.color=COL[t];b.className='on';
+    b.onclick=()=>{off.has(t)?off.delete(t):off.add(t);b.classList.toggle('on');nearby();draw()};$('techs').append(b)});
   $('msg').textContent=cells.length+' cells loaded';
-  draw();nearby();
-  if(cells.length&&!follow)map.fitBounds(cells.map(c=>[c.lat,c.lon]),{maxZoom:16,padding:[30,30]});
+  if(cells.length&&!follow)map.fitBounds(cells.map(c=>[c.lat,c.lon]),{maxZoom:16,padding:[40,40]});
+  nearby();draw();
 }
-file.onchange=async()=>{
+$('load').onclick=()=>$('file').click();
+$('file').onchange=async()=>{
   const out=[],notes=[];
   try{
-    $('msg').textContent='Reading… large files can take a while';
-    await new Promise(r=>setTimeout(r,50));
-    for(const f of file.files)await readAny(f.name,await f.arrayBuffer(),out,notes);
-    if(!out.length)throw Error('no sheet had Cell Name, latitude and longitude columns with valid rows. Checked: '+(notes.join('; ')||'no spreadsheet files found'));
-    load(out);
-    try{await store(out)}catch(e){$('msg').textContent+=' (too large to save on this device)'}
+    $('msg').textContent='Reading… large files can take a while';await new Promise(r=>setTimeout(r,50));
+    for(const f of $('file').files)await readAny(f.name,await f.arrayBuffer(),out,notes);
+    if(!out.length)throw Error('no sheet had Cell Name, latitude and longitude. Checked: '+(notes.join('; ')||'no spreadsheets'));
+    load(out);try{await store(out)}catch(e){$('msg').textContent+=' (too large to save)'}
   }catch(e){$('msg').textContent='Could not load: '+e.message}
-  file.value='';
+  $('file').value='';
 };
-function stopFollow(){follow=false;$('gps').className=''}
+$('clear').onclick=async()=>{if($('clear').textContent!=='Tap to confirm'){$('clear').textContent='Tap to confirm';return setTimeout(()=>$('clear').textContent='Clear data',3000)}
+  $('clear').textContent='Clear data';try{await store(null)}catch(e){}load([]);$('msg').textContent='Data cleared'};
+function paintMe(){
+  if(!me)return;
+  const cone=heading===null?'':`<path d="M30 30L12 2A34 34 0 0 1 48 2Z" fill="#1a73e8" opacity=".35" transform="rotate(${heading} 30 30)"/>`;
+  meDot.setIcon(L.divIcon({className:'',iconSize:[60,60],html:`<svg width="60" height="60">${cone}<circle cx="30" cy="30" r="9" fill="#1a73e8" stroke="#fff" stroke-width="3"/></svg>`}));
+}
+function turn(e){const h=e.webkitCompassHeading??(e.absolute&&e.alpha!=null?360-e.alpha:null);if(h===null||(heading!==null&&Math.abs(h-heading)<4))return;heading=h;paintMe()}
+async function compass(){
+  try{if(window.DeviceOrientationEvent?.requestPermission&&await DeviceOrientationEvent.requestPermission()!=='granted')return}catch(e){return}
+  addEventListener('ondeviceorientationabsolute' in window?'deviceorientationabsolute':'deviceorientation',turn);
+}
+function stopFollow(){follow=false;$('gps').classList.remove('on')}
 $('gps').onclick=()=>{
-  if(follow)return stopFollow();
-  if(!navigator.geolocation)return $('msg').textContent='GPS is not available in this browser';
-  follow=true;$('gps').className='on';
-  if(me)map.setView([me.lat,me.lon],Math.max(map.getZoom(),16));
+  if(!navigator.geolocation)return $('msg').textContent='GPS is not available';
+  follow=true;$('gps').classList.add('on');compass();
+  if(me)map.setView([me.lat,me.lon],Math.max(map.getZoom(),17));
   watch??=navigator.geolocation.watchPosition(p=>{
-    me={lat:p.coords.latitude,lon:p.coords.longitude};const ll=[me.lat,me.lon];
-    if(!meDot){meAcc=L.circle(ll,{radius:p.coords.accuracy,weight:1,interactive:false}).addTo(map);meDot=L.circleMarker(ll,{radius:8,color:'#fff',fillColor:'#1a73e8',fillOpacity:1}).addTo(map)}
-    meDot.setLatLng(ll);meAcc.setLatLng(ll).setRadius(p.coords.accuracy);
-    if(follow)map.setView(ll,Math.max(map.getZoom(),16));
-    $('msg').textContent='GPS ±'+Math.round(p.coords.accuracy)+' m';
-    if(!selected)nearby();
-  },e=>{$('msg').textContent='GPS error: '+e.message;navigator.geolocation.clearWatch(watch);watch=null;stopFollow()},{enableHighAccuracy:true,maximumAge:2000});
+    const first=!me;me={lat:p.coords.latitude,lon:p.coords.longitude};const ll=[me.lat,me.lon],acc=p.coords.accuracy;
+    if(!meDot){meAcc=L.circle(ll,{radius:acc,weight:1,interactive:false}).addTo(map);meDot=L.marker(ll,{interactive:false}).addTo(map)}
+    meDot.setLatLng(ll);meAcc.setLatLng(ll).setRadius(acc);paintMe();
+    $('coord').textContent=`Lat ${me.lat.toFixed(6)}, Lon ${me.lon.toFixed(6)} · ±${Math.round(acc)} m`;
+    if(follow)map.setView(ll,first?17:map.getZoom());
+    if(!picked)nearby();drawLines();
+  },e=>{$('msg').textContent=e.code===1?'Location is blocked. Allow it for this site in browser settings, then reload.':'GPS error: '+e.message;navigator.geolocation.clearWatch(watch);watch=null;stopFollow()},{enableHighAccuracy:true,maximumAge:2000});
 };
-map.on('dragstart',stopFollow);
+$('coord').onclick=()=>{if(me)navigator.clipboard?.writeText(me.lat.toFixed(6)+', '+me.lon.toFixed(6)).then(()=>$('msg').textContent='Coordinates copied')};
+$('lay').onclick=()=>{const s=map.hasLayer(sat);map.removeLayer(s?sat:street);(s?street:sat).addTo(map);$('lay').classList.toggle('on',!s)};
+$('near').onclick=()=>{showNear=!showNear;$('near').classList.toggle('on');drawLines();if(!me)$('msg').textContent='Turn on location (◎) first'};
+$('rad').onclick=()=>{$('wedge').hidden=!$('wedge').hidden;$('rad').classList.toggle('on')};
+$('eye').onclick=()=>document.body.classList.toggle('clean');
 $('size').oninput=draw;
-$('q').oninput=e=>{const q=e.target.value.trim().toLowerCase();if(!q)return;
-  const c=shown().find(c=>[c.bcf,c.name,c.id,c.pci].some(v=>v.toLowerCase().includes(q)));
-  if(c){stopFollow();map.setView([c.lat,c.lon],17);show(c)}};
-$('clear').onclick=async()=>{try{await store(null)}catch(e){}load([]);$('msg').textContent='Data cleared from this device'};
-map.on('moveend',draw);
+let drag=null;
+$('grip').onpointerdown=e=>{drag={y:e.clientY,h:$('sheet').offsetHeight,moved:false};$('grip').setPointerCapture(e.pointerId)};
+$('grip').onpointermove=e=>{if(!drag)return;const d=drag.y-e.clientY;if(Math.abs(d)>5)drag.moved=true;if(drag.moved)sheet(drag.h+d)};
+$('grip').onpointerup=$('grip').onpointercancel=()=>{if(drag&&!drag.moved)sheet(drag.h<60?150:drag.h<innerHeight*.4?innerHeight*.6:28);drag=null};
+map.on('dragstart',stopFollow);map.on('moveend',draw);
+nearby();draw();
 store().then(s=>{if(s?.length&&!cells.length)load(s)}).catch(()=>{});
+if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script></body></html>
