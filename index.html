@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>RNO Field Site Map</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+html,body{height:100%;margin:0;font:13px system-ui,sans-serif;color:#111;background:#fff}
+body{display:flex;flex-direction:column}
+header{display:flex;flex-wrap:wrap;gap:6px;padding:calc(6px + env(safe-area-inset-top)) 8px 6px;align-items:center}
+button,input[type=search]{font:inherit;padding:7px 9px;border:1px solid #999;border-radius:6px;background:#f4f4f4;color:#111}
+button.on{background:#1565c0;color:#fff}
+#map{flex:1;min-height:0}
+#panel{max-height:42%;overflow:auto;padding:0 8px env(safe-area-inset-bottom)}
+table{border-collapse:collapse;white-space:nowrap;margin:4px 0}td,th{border:1px solid #ccc;padding:3px 6px;text-align:left}
+.near{padding:7px 0;border-bottom:1px solid #ddd;cursor:pointer}
+</style></head><body>
+<header>
+<label><button onclick="file.click()">Load DB</button><input id="file" type="file" accept=".xlsb,.xlsx,.xlsm,.xls,.csv,.zip,.rar" multiple hidden></label>
+<button id="gps">GPS follow</button>
+<span id="techs"></span>
+<input type="search" id="q" placeholder="Site, NodeB, cell, PCI">
+<label>Wedge <input type="range" id="size" min="50" max="600" value="200"></label>
+<button id="clear">Clear data</button>
+<span id="msg">Load your site database to start.</span>
+</header>
+<div id="map"></div><div id="panel"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script>
+const $=id=>document.getElementById(id), file=$('file');
+const COL={'2G':'#e65100','3G':'#6a1b9a','4G':'#1565c0','5G':'#c62828'}, SCALE={'2G':1.3,'3G':1.15,'4G':1,'5G':.65};
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let cells=[],off=new Set(),me=null,follow=false,watch=null,meDot,meAcc,selected=null;
+const map=L.map('map',{preferCanvas:true}).setView([14.54,121.01],13);
+const street=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);
+const sat=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Esri'});
+const gRoad=L.layerGroup(),gHybrid=L.layerGroup();
+L.control.layers({'OSM':street,'Esri Satellite':sat,'Google Maps':gRoad,'Google Hybrid':gHybrid},null,{collapsed:false}).addTo(map);
+async function google(holder){
+  if(holder.getLayers().length)return;
+  let key='';try{key=localStorage.getItem('gkey')||''}catch(e){}
+  key=key||(prompt('Paste your Google Map Tiles API key')||'').trim();
+  if(!key)return $('msg').textContent='Google Maps needs an API key';
+  try{
+    const body={mapType:holder===gRoad?'roadmap':'satellite',language:'en-US',region:'PH'};
+    if(holder===gHybrid)body.layerTypes=['layerRoadmap'];
+    const res=await fetch('https://tile.googleapis.com/v1/createSession?key='+encodeURIComponent(key),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    const j=await res.json();
+    if(!j.session)throw Error(j.error?.message||'no session returned');
+    try{localStorage.setItem('gkey',key)}catch(e){}
+    holder.addLayer(L.tileLayer(`https://tile.googleapis.com/v1/2dtiles/{z}/{x}/{y}?session=${j.session}&key=${encodeURIComponent(key)}`,{maxZoom:19,attribution:'Google Maps'}));
+  }catch(e){try{localStorage.removeItem('gkey')}catch(_){}$('msg').textContent='Google Maps error: '+e.message}
+}
+map.on('baselayerchange',e=>{if(e.layer===gRoad||e.layer===gHybrid)google(e.layer)});
+const layer=L.layerGroup().addTo(map);
+
+const norm=v=>String(v??'').replace(/[\s_]+/g,' ').trim().toLowerCase();
+const NAMES={tech:['tech','rat','2g ran report data','technology'],id:['xnodeb id','enodeb id','gnodeb id','nodeb id','site index','site id'],
+  bcf:['bcf name via cell name','bcf name','site name'],name:['cell name','cellname'],pci:['physical cell id','pci','bcchno'],sol:['cell solution','site solution'],
+  band:['band','frequency band','freqseg'],az:['physical azimuth','azimuth'],lat:['use lat','latitude','lat'],lon:['use lon','longitude','long','lon'],
+  cov:['cell coverage type','site coverage type'],ant:['antenna type'],sec:['sector'],st:['availability status'],act:['activation status','activity status']};
+const columns=row=>{const h=Array.from(row,norm),C={};for(const k in NAMES){C[k]=-1;for(const n of NAMES[k]){const i=h.indexOf(n);if(i>=0){C[k]=i;break}}}return C};
+const techOf=t=>/5G|NR/i.test(t)?'5G':/4G|LTE|^CELL_[FT]DD/i.test(t)?'4G':/3G|UMTS|WCDMA/i.test(t)?'3G':/2G|GSM|DCS/i.test(t)?'2G':t.toUpperCase()||'Other';
+function parse(rows){
+  let at=-1,C;
+  rows.slice(0,50).forEach((r,i)=>{const c=columns(r);if(c.name>=0&&c.lat>=0&&c.lon>=0){at=i;C=c}});
+  if(at<0)return null;
+  return rows.slice(at+1).map(r=>{const o={};for(const k in C)o[k]=String(r[C[k]]??'').trim();
+    o.lat=parseFloat(o.lat);o.lon=parseFloat(o.lon);o.az=o.az===''?NaN:Number(o.az);o.tech=techOf(o.tech);return o})
+    .filter(o=>o.name&&Math.abs(o.lat)<=90&&Math.abs(o.lon)<=180&&(o.lat||o.lon));
+}
+function readBook(buf,label,out,notes){
+  const wb=XLSX.read(buf,{type:'array',dense:true});
+  for(const n of wb.SheetNames){
+    const d=parse(XLSX.utils.sheet_to_json(wb.Sheets[n],{header:1,defval:''}));
+    if(d?.length){for(const c of d)out.push(c)}else notes.push(label+' / '+n);
+  }
+}
+const isData=n=>/\.(xlsb|xlsx|xlsm|xls|csv)$/i.test(n)&&!/(^|\/)(~\$|\._)/.test(n);
+async function readAny(name,buf,out,notes){
+  if(/\.zip$/i.test(name)){
+    const z=await JSZip.loadAsync(buf);
+    for(const f of Object.values(z.files))if(!f.dir&&isData(f.name))readBook(await f.async('uint8array'),f.name,out,notes);
+  }else if(/\.rar$/i.test(name)){
+    const base='https://cdn.jsdelivr.net/npm/node-unrar-js@2.0.2/';
+    const lib=await import(base+'+esm');
+    const wasmBinary=await (await fetch(base+'esm/js/unrar.wasm')).arrayBuffer();
+    const x=await lib.createExtractorFromData({data:buf,wasmBinary});
+    for(const f of x.extract({files:h=>isData(h.name)}).files)if(f.extraction)readBook(f.extraction,f.fileHeader.name,out,notes);
+  }else readBook(new Uint8Array(buf),name,out,notes);
+}
+function store(value){
+  return new Promise((ok,no)=>{const q=indexedDB.open('rno',1);
+    q.onupgradeneeded=()=>q.result.createObjectStore('s');q.onerror=()=>no(q.error);
+    q.onsuccess=()=>{const t=q.result.transaction('s','readwrite'),s=t.objectStore('s');
+      const r=value===undefined?s.get('cells'):value===null?s.delete('cells'):s.put(value,'cells');
+      t.oncomplete=()=>ok(r.result);t.onerror=()=>no(t.error)}});
+}
+const dist=(a,b)=>map.distance([a.lat,a.lon],[b.lat,b.lon]);
+function move(p,d,brg){const t=brg*Math.PI/180;return[p.lat+d*Math.cos(t)/111320,p.lon+d*Math.sin(t)/(111320*Math.cos(p.lat*Math.PI/180))]}
+function bearing(a,b){const y=(b.lon-a.lon)*Math.cos(a.lat*Math.PI/180),x=b.lat-a.lat;return(Math.atan2(y,x)*180/Math.PI+360)%360}
+const omni=c=>/indoor/i.test(c.cov+c.ant)||/^IBS$/i.test(c.sol);
+const shown=()=>cells.filter(c=>!off.has(c.tech));
+const group=(list,f)=>list.reduce((m,c)=>((m[f(c)]??=[]).push(c),m),{});
+
+function draw(){
+  layer.clearLayers();
+  const r=+$('size').value,view=map.getBounds().pad(.2);
+  const seen=shown().filter(c=>view.contains([c.lat,c.lon]));
+  const g=map.getZoom()<13?[]:Object.values(group(seen,c=>[c.lat,c.lon,c.tech,omni(c)?'omni':c.az].join()));
+  g.sort((a,b)=>(SCALE[b[0].tech]||1)-(SCALE[a[0].tech]||1));
+  for(const list of g){
+    const c=list[0],rad=r*(SCALE[c.tech]||1),style={color:COL[c.tech]||'#333',weight:2,fillOpacity:.25};
+    let s;
+    if(omni(c)) s=L.circle([c.lat,c.lon],{...style,radius:rad/2});
+    else if(!Number.isFinite(c.az)) s=L.circle([c.lat,c.lon],{...style,radius:rad/4,dashArray:'4'});
+    else{const pts=[[c.lat,c.lon]];for(let a=-32;a<=32;a+=8)pts.push(move(c,rad,c.az+a));s=L.polygon(pts,style)}
+    s.on('click',()=>show(c)).addTo(layer);
+  }
+  for(const list of Object.values(group(seen,c=>c.lat+','+c.lon))){
+    const c=list[0];
+    L.circleMarker([c.lat,c.lon],{radius:map.getZoom()<13?3:6,color:'#000',fillColor:'#fff',fillOpacity:1})
+      .bindTooltip(esc(c.bcf)).on('click',()=>show(c)).addTo(layer);
+  }
+}
+function show(site){
+  selected=site;
+  const list=shown().filter(c=>c.lat===site.lat&&c.lon===site.lon)
+    .sort((a,b)=>a.tech.localeCompare(b.tech)||a.sec-b.sec||a.name.localeCompare(b.name));
+  const where=me?` · ${Math.round(dist(me,site))} m from you`:'';
+  $('panel').innerHTML=`<p><button onclick="selected=null;nearby()">← Nearby</button> <b>${esc(site.bcf)}</b>${where} · <a target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${site.lat},${site.lon}">Open in Google Maps</a></p><table><tr>${['Tech','NodeB ID','BCF Name','Cell Name','PCI / BCCH','Cell Solution','Band','Sector','Azimuth','Status'].map(t=>'<th>'+t+'</th>').join('')}</tr>${list.map(c=>`<tr>${[c.tech,c.id,c.bcf,c.name,c.pci,c.sol,c.band,c.sec,omni(c)?'indoor/omni':Number.isFinite(c.az)?c.az+'°':'missing',c.st&&c.st!=='-'?c.st:c.act].map(v=>'<td>'+esc(v)+'</td>').join('')}</tr>`).join('')}</table>`;
+}
+function nearby(){
+  if(selected)return show(selected);
+  const sites=Object.values(group(shown(),c=>c.lat+','+c.lon)),from=me||{lat:map.getCenter().lat,lon:map.getCenter().lng};
+  sites.sort((a,b)=>dist(from,a[0])-dist(from,b[0]));
+  $('panel').innerHTML=sites.slice(0,10).map((l,i)=>{
+    const s=l[0];let facing='';
+    if(me){const b=bearing(s,me),f=[...new Set(l.filter(c=>!omni(c)&&Number.isFinite(c.az)&&Math.abs((c.az-b+540)%360-180)<=60).map(c=>'S'+c.sec))];
+      if(f.length)facing=' · pointing toward you: '+f.join(', ')}
+    return `<div class="near" data-i="${i}"><b>${esc(s.bcf)}</b><br>${Math.round(dist(from,s))} m from ${me?'you':'map center'} · ${esc([...new Set(l.map(c=>c.tech))].join('/'))}${esc(facing)}</div>`}).join('');
+  $('panel').querySelectorAll('.near').forEach(el=>el.onclick=()=>{const s=sites[el.dataset.i][0];stopFollow();map.setView([s.lat,s.lon],17);show(s)});
+}
+function load(data){
+  cells=data;off.clear();selected=null;
+  $('techs').innerHTML='';
+  [...new Set(cells.map(c=>c.tech))].sort().forEach(t=>{const b=document.createElement('button');b.textContent=t;b.className='on';b.style.background=COL[t];
+    b.onclick=()=>{off.has(t)?off.delete(t):off.add(t);b.style.opacity=off.has(t)?.35:1;draw();nearby()};$('techs').append(b)});
+  $('msg').textContent=cells.length+' cells loaded';
+  draw();nearby();
+  if(cells.length&&!follow)map.fitBounds(cells.map(c=>[c.lat,c.lon]),{maxZoom:16,padding:[30,30]});
+}
+file.onchange=async()=>{
+  const out=[],notes=[];
+  try{
+    $('msg').textContent='Reading… large files can take a while';
+    await new Promise(r=>setTimeout(r,50));
+    for(const f of file.files)await readAny(f.name,await f.arrayBuffer(),out,notes);
+    if(!out.length)throw Error('no sheet had Cell Name, latitude and longitude columns with valid rows. Checked: '+(notes.join('; ')||'no spreadsheet files found'));
+    load(out);
+    try{await store(out)}catch(e){$('msg').textContent+=' (too large to save on this device)'}
+  }catch(e){$('msg').textContent='Could not load: '+e.message}
+  file.value='';
+};
+function stopFollow(){follow=false;$('gps').className=''}
+$('gps').onclick=()=>{
+  if(follow)return stopFollow();
+  if(!navigator.geolocation)return $('msg').textContent='GPS is not available in this browser';
+  follow=true;$('gps').className='on';
+  if(me)map.setView([me.lat,me.lon],Math.max(map.getZoom(),16));
+  watch??=navigator.geolocation.watchPosition(p=>{
+    me={lat:p.coords.latitude,lon:p.coords.longitude};const ll=[me.lat,me.lon];
+    if(!meDot){meAcc=L.circle(ll,{radius:p.coords.accuracy,weight:1,interactive:false}).addTo(map);meDot=L.circleMarker(ll,{radius:8,color:'#fff',fillColor:'#1a73e8',fillOpacity:1}).addTo(map)}
+    meDot.setLatLng(ll);meAcc.setLatLng(ll).setRadius(p.coords.accuracy);
+    if(follow)map.setView(ll,Math.max(map.getZoom(),16));
+    $('msg').textContent='GPS ±'+Math.round(p.coords.accuracy)+' m';
+    if(!selected)nearby();
+  },e=>{$('msg').textContent='GPS error: '+e.message;navigator.geolocation.clearWatch(watch);watch=null;stopFollow()},{enableHighAccuracy:true,maximumAge:2000});
+};
+map.on('dragstart',stopFollow);
+$('size').oninput=draw;
+$('q').oninput=e=>{const q=e.target.value.trim().toLowerCase();if(!q)return;
+  const c=shown().find(c=>[c.bcf,c.name,c.id,c.pci].some(v=>v.toLowerCase().includes(q)));
+  if(c){stopFollow();map.setView([c.lat,c.lon],17);show(c)}};
+$('clear').onclick=async()=>{try{await store(null)}catch(e){}load([]);$('msg').textContent='Data cleared from this device'};
+map.on('moveend',draw);
+store().then(s=>{if(s?.length&&!cells.length)load(s)}).catch(()=>{});
+</script></body></html>
