@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
-<title>RNO Field Site Map v1.5</title>
+<title>RNO Field Site Map v1.5.1</title>
 <link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-192.png">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="theme-color" content="#1565c0">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
@@ -52,7 +52,8 @@ body.night .leaflet-container{background:#1b1b1f}
 @keyframes pulse{from{transform:scale(1);opacity:.45}to{transform:scale(3.2);opacity:0}}
 .pulse{transform-box:fill-box;transform-origin:center;animation:pulse 2s ease-out infinite}
 @keyframes rise{from{opacity:0;transform:translateY(8px)}}
-#panel>*,#hits{animation:rise .25s ease-out}
+#panel.fresh>*,#hits{animation:rise .25s ease-out}
+.act.wrap{flex-wrap:wrap;overflow:visible}
 .row:active{background:var(--on)}button:active{transform:scale(.93)}
 #pin{left:50%;top:calc((100% - var(--sheet))/2);transform:translate(-50%,-100%);font-size:34px;line-height:1;pointer-events:none;filter:drop-shadow(0 3px 3px #0006);transition:top .3s cubic-bezier(.2,.8,.2,1)}
 #pin::after{content:"";position:absolute;left:50%;bottom:-3px;width:8px;height:8px;margin-left:-4px;border-radius:50%;background:#d93025;opacity:.5}
@@ -69,7 +70,7 @@ body.night .leaflet-container{background:#1b1b1f}
 </div>
 <input id="file" type="file" multiple style="position:fixed;left:-999px;opacity:0">
 <button id="eye" class="ui" aria-label="Hide or show panels">👁</button>
-<div id="fabs" class="ui"><button id="lay" aria-label="Map or satellite">🗺️</button><button id="near" class="on" aria-label="Nearest site line">📶</button><button id="rad" aria-label="Wedge radius">📏</button><button id="add" aria-label="Add site or cell">➕</button><button id="theme" aria-label="Day or night">🌓</button><button id="gps" aria-label="My location">◎</button></div>
+<div id="fabs" class="ui"><button id="lay" aria-label="Map or satellite">🗺️</button><button id="near" class="on" aria-label="Nearest site line">📶</button><button id="rad" aria-label="Wedge radius">📏</button><button id="add" aria-label="Add site or cell">➕</button><button id="gps" aria-label="My location">◎</button></div>
 <div id="wedge" class="ui card" hidden><b id="radtxt"></b><input id="size" type="range" min="5" max="600" step="5" value="200"></div>
 <button id="coord" class="ui">Location off · tap ◎</button>
 <div id="sheet" class="ui card"><div id="grip"></div><div id="panel"></div></div>
@@ -167,11 +168,14 @@ function draw(){
     L.circleMarker([l[0].lat,l[0].lon],{radius:map.getZoom()<13?3:7,color:'#000',fillColor:'#fff',fillOpacity:1}).bindTooltip(esc(l[0].bcf)).on('click',()=>openSite(l[0])).addTo(layer);
   drawLines();
 }
-function line(c,color,label,dash,flow){
-  const p=cen(c);
-  L.polyline([[me.lat,me.lon],[p.lat,p.lon]],{color,weight:4,dashArray:dash,interactive:false,renderer:svgR,className:flow?'flow':''}).addTo(lines);
-  L.circleMarker([p.lat,p.lon],{radius:6,color:'#fff',weight:2,fillColor:color,fillOpacity:1,interactive:false,renderer:svgR}).addTo(lines);
-  L.tooltip({permanent:true,direction:'center',className:'dist'}).setLatLng([(me.lat+p.lat)/2,(me.lon+p.lon)/2]).setContent(esc(label)).addTo(lines);
+const LN={};
+function line(key,c,color,label,dash,flow){
+  const p=cen(c),a=[me.lat,me.lon],b=[p.lat,p.lon],m=[(me.lat+p.lat)/2,(me.lon+p.lon)/2];let o=LN[key];
+  if(!o)o=LN[key]={pl:L.polyline([a,b],{color,weight:4,dashArray:dash,interactive:false,renderer:svgR,className:flow?'flow':''}),
+    dot:L.circleMarker(b,{radius:6,color:'#fff',weight:2,fillColor:color,fillOpacity:1,interactive:false,renderer:svgR}),
+    tip:L.tooltip({permanent:true,direction:'center',className:'dist'}).setLatLng(m).setContent(esc(label))};
+  else{o.pl.setLatLngs([a,b]);o.dot.setLatLng(b);o.tip.setLatLng(m).setContent(esc(label))}
+  for(const l of [o.pl,o.dot,o.tip])lines.addLayer(l);
 }
 function nearest(){
   const l=shown();if(!me||!l.length)return null;
@@ -180,13 +184,19 @@ function nearest(){
   return best&&{cell:best,d:bd};
 }
 function drawLines(){
-  lines.clearLayers();if(!me)return;
-  const n=showNear&&nearest();
-  if(n)line(n.cell,'#188038','Nearest cell '+fmt(n.d),'8 8',1);
-  if(target){const p=cen(target);line(target,'#d93025',fmt(dist(me,p))+' · '+Math.round(bearing(me,p))+'°')}
+  const keep=new Set();
+  if(me){
+    const n=showNear&&nearest();
+    if(n){line('near',n.cell,'#188038','Nearest cell '+fmt(n.d),'8 8',1);keep.add('near')}
+    if(target){const p=cen(target);line('tgt',target,'#d93025',fmt(dist(me,p))+' · '+Math.round(bearing(me,p))+'°');keep.add('tgt')}
+  }
+  for(const k in LN)if(!keep.has(k))for(const l of Object.values(LN[k]))lines.removeLayer(l);
 }
+let quiet=false;
 function rows(l,head,label,pick){
-  $('panel').innerHTML=head+l.map((c,i)=>`<div class="row" data-i="${i}">${label(c)}</div>`).join('');
+  const P=$('panel'),html=head+l.map((c,i)=>`<div class="row" data-i="${i}">${label(c)}</div>`).join(''),st=P.scrollTop;
+  P.classList.toggle('fresh',!quiet);
+  if(P.dataset.h!==html){P.innerHTML=html;P.dataset.h=html;P.scrollTop=st}
   $('panel').querySelectorAll('.row').forEach(e=>e.onclick=()=>pick(l[e.dataset.i]));
 }
 const cellLabel=c=>`<b style="color:${COL[c.tech]}">${esc(c.tech)}</b> ${esc(c.name)}<br><small>PCI/BCCH ${esc(c.pci)} · ${esc(c.band)} · ${azText(c)}</small>`;
@@ -195,7 +205,7 @@ function openSite(s){openList(shown().filter(c=>siteKey(c)===siteKey(s)).sort((a
 function openCell(c){if(adding)return;
   picked={cell:c};
   const f=[['Tech',c.tech],['NodeB ID',c.id],['BCF Name',c.bcf],['Cell Name',c.name],['PCI / BCCH',c.pci],['Cell Solution',c.sol],['Band',c.band],['Sector',c.sec],['ACL (m)',c.acl],['Azimuth',azText(c)],['Status',c.st&&c.st!=='-'?c.st:c.act],['Coordinates',c.lat+', '+c.lon],['Distance',me?fmt(dist(me,c)):'location off']];
-  $('panel').innerHTML=`<div class="pad"><div class="act"><button data-a="site">← Site cells</button><button data-a="line">➤ Line to here</button><button data-a="addhere">＋ Cell at this site</button>${c.added?'<button data-a="del">🗑 Delete</button>':''}<a class="btn" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${c.lat},${c.lon}">Directions ↗</a></div><dl>${f.map(([k,v])=>`<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl></div>`;
+  $('panel').dataset.h='';$('panel').classList.add('fresh');$('panel').innerHTML=`<div class="pad"><div class="act"><button data-a="site">← Site cells</button><button data-a="line">➤ Line to here</button><button data-a="addhere">＋ Cell at this site</button>${c.added?'<button data-a="del">🗑 Delete</button>':''}<a class="btn" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${c.lat},${c.lon}">Directions ↗</a></div><dl>${f.map(([k,v])=>`<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl></div>`;
   $('panel').querySelector('[data-a=site]').onclick=()=>openSite(c);
   $('panel').querySelector('[data-a=line]').onclick=()=>goTo(c);
   $('panel').querySelector('[data-a=addhere]').onclick=()=>openAdd(c);
@@ -203,7 +213,7 @@ function openCell(c){if(adding)return;
   sheet(innerHeight*.4);draw();
 }
 function nearby(){
-  picked=null;const p=from();
+  if(adding)return;picked=null;const p=from();
   const l=Object.values(group(shown(),siteKey)).map(x=>({c:x[0],d:dist(p,x[0]),t:[...new Set(x.map(c=>c.tech))].join('/')})).sort((a,b)=>a.d-b.d).slice(0,10);
   rows(l,'<div class="pad"><b>Nearby sites</b></div>',s=>`<b>${esc(s.c.bcf)}</b><br><small>${fmt(s.d)} from ${me?'you':'map center'} · ${esc(s.t)}</small>`,s=>{stopFollow();map.flyTo([s.c.lat,s.c.lon],17,{duration:.8});openSite(s.c)});
 }
@@ -269,7 +279,7 @@ $('gps').onclick=()=>{
     meDot.setLatLng(ll);meAcc.setLatLng(ll).setRadius(acc);paintMe();
     $('coord').textContent=`Lat ${me.lat.toFixed(6)}, Lon ${me.lon.toFixed(6)} · ±${Math.round(acc)} m`;
     if(follow)map.setView(ll,first?17:map.getZoom());
-    if(!picked)nearby();drawLines();
+    if(!picked){quiet=true;nearby();quiet=false}drawLines();
   },e=>{$('msg').textContent=e.code===1?'Location is blocked. Allow it for this site in browser settings, then reload.':'GPS error: '+e.message;navigator.geolocation.clearWatch(watch);watch=null;stopFollow()},{enableHighAccuracy:true,maximumAge:2000});
 };
 $('coord').onclick=()=>{if(me)navigator.clipboard?.writeText(me.lat.toFixed(6)+', '+me.lon.toFixed(6)).then(()=>$('msg').textContent='Coordinates copied')};
@@ -288,14 +298,14 @@ const pinLL=()=>map.containerPointToLatLng([innerWidth/2,(innerHeight-sheetH())/
 const err=m=>{$('msg').textContent=m};
 function upd(){const e=$('ll');if(e){const p=pinLL();e.textContent=p.lat.toFixed(6)+', '+p.lng.toFixed(6)}}
 function pinOn(ll){map.setView(ll,Math.max(map.getZoom(),17),{animate:false});map.panBy([0,sheetH()/2],{animate:false});upd()}
-function closeAdd(){adding=null;clearInterval(addT);$('pin').hidden=true;nearby()}
+function closeAdd(){adding=null;picked=null;clearInterval(addT);$('pin').hidden=true;nearby();draw()}
 function openAdd(b){
-  if(adding)return;adding={b};picked=null;$('pin').hidden=false;stopFollow();
+  if(adding)return;adding={b};picked={add:1};$('pin').hidden=false;stopFollow();
   const v=k=>b?.[k]??'',fld=(id,lab,val='',x='')=>`<label>${lab}<input id="f_${id}" value="${esc(val)}" ${x}></label>`,
     sel=(id,lab,o,val)=>`<label>${lab}<select id="f_${id}">${o.map(t=>`<option${t===val?' selected':''}>${t}</option>`).join('')}</select></label>`;
-  $('panel').innerHTML=`<div class="pad"><b>${b?'Add cell to '+esc(b.bcf):'Add site / cell'}</b><br><small>Pin location: <span id="ll"></span> · move the map to place the pin</small>
+  $('panel').dataset.h='';$('panel').classList.add('fresh');$('panel').innerHTML=`<div class="pad"><b>${b?'Add cell to '+esc(b.bcf):'Add site / cell'}</b><br><small>Pin location: <span id="ll"></span> · move the map to place the pin</small>
   <div class="fg">${sel('tech','Tech',['2G','3G','4G','5G'],v('tech')||'4G')}${fld('id','NodeB ID',v('id'))}${fld('bcf','Site / BCF Name',v('bcf'))}${fld('name','Cell Name')}${fld('pci','PCI','','inputmode="numeric"')}${fld('acl','ACL (m)','','inputmode="decimal"')}${fld('az','Azimuth (°)','','inputmode="decimal"')}${sel('cov','Cell coverage type',['Outdoor','Indoor'],'Outdoor')}</div>
-  <div class="act"><button data-a="gps">◎ Pin on my location</button><button data-a="save" class="on">💾 Save</button><button data-a="cancel">Cancel</button></div></div>`;
+  <div class="act wrap"><button data-a="gps">◎ Pin on my location</button><button data-a="save" class="on">💾 Save</button><button data-a="cancel">Cancel</button></div></div>`;
   sheet(innerHeight*.66);
   if(b)pinOn([b.lat,b.lon]);else if(me)pinOn([me.lat,me.lon]);
   addT=setInterval(upd,250);upd();
@@ -320,18 +330,16 @@ function exportCSV(only){
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv'}));a.download=only?'new_cells.csv':'site_DB_edited.csv';
   document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);
 }
-$('exp').onclick=()=>exportCSV(0);$('expn').onclick=()=>exportCSV(1);$('add').onclick=()=>openAdd();
-let themeMode=0;try{themeMode=+localStorage.getItem('rnoTheme')||0}catch(e){}
+$('exp').onclick=()=>exportCSV(0);$('expn').onclick=()=>exportCSV(1);$('add').onclick=()=>adding?closeAdd():openAdd();
 const sunAlt=(lat,lon,d=new Date())=>{const R=Math.PI/180,n=d/864e5+2440587.5-2451545,g=(357.528+.9856003*n)*R,L0=280.46+.9856474*n,
   lam=(L0+1.915*Math.sin(g)+.02*Math.sin(2*g))*R,ep=23.439*R,dec=Math.asin(Math.sin(ep)*Math.sin(lam)),ra=Math.atan2(Math.cos(ep)*Math.sin(lam),Math.cos(lam)),
   ha=((18.697374558+24.06570982441908*n)*15+lon)*R-ra;
   return Math.asin(Math.sin(lat*R)*Math.sin(dec)+Math.cos(lat*R)*Math.cos(dec)*Math.cos(ha))/R};
 function applyTheme(){
-  const p=from(),night=themeMode===1||(themeMode===0&&sunAlt(p.lat,p.lon)<-2);
-  document.body.classList.toggle('night',night);$('theme').textContent=['🌓','🌙','☀️'][themeMode];
+  const p=from(),night=sunAlt(p.lat,p.lon)<-2;
+  document.body.classList.toggle('night',night);
   document.querySelector('meta[name=theme-color]').content=night?'#202124':'#1565c0';
 }
-$('theme').onclick=()=>{themeMode=(themeMode+1)%3;try{localStorage.setItem('rnoTheme',themeMode)}catch(e){}applyTheme();err(['Theme: auto (sunrise/sunset)','Theme: night','Theme: day'][themeMode])};
 setInterval(applyTheme,60000);
 map.on('dragstart',stopFollow);map.on('moveend',draw);
 nearby();draw();applyTheme();
